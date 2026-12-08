@@ -17,6 +17,8 @@ import { Colors } from '@/constants/Colors';
 import { Fonts } from '@/constants/Typography';
 import { QUARTIERS } from '@/constants/Quartiers';
 import { supabase } from '@/lib/supabase';
+import { notifyCitizenWebhook } from '@/lib/citizen-webhook';
+import { fromSosRow, toSosInsert } from '@/lib/db-mappers';
 import { withTimeout } from '@/lib/with-timeout';
 import { useAppStore } from '@/store/useAppStore';
 import { LoadingState } from '@/components/loading-state';
@@ -74,7 +76,7 @@ export default function SosScreen() {
       );
 
       if (fetchError) throw fetchError;
-      setSignals(data ?? []);
+      setSignals((data ?? []).map(fromSosRow));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Impossible de charger les signalements';
       setError(message);
@@ -99,7 +101,7 @@ export default function SosScreen() {
           { event: 'INSERT', schema: 'public', table: 'sos_signals' },
           (payload) => {
             try {
-              setSignals((prev) => [payload.new as SosSignal, ...prev]);
+              setSignals((prev) => [fromSosRow(payload.new), ...prev]);
             } catch {
               // Ignore malformed payloads
             }
@@ -135,7 +137,9 @@ export default function SosScreen() {
 
     try {
       setSubmitting(true);
-      const { error: insertError } = await supabase.from('sos_signals').insert({
+      const latitude = 12.6392 + (Math.random() - 0.5) * 0.08;
+      const longitude = -8.0029 + (Math.random() - 0.5) * 0.08;
+      const payload = {
         user_id: session.user.id,
         type: formType,
         priorite: formPriorite,
@@ -143,11 +147,31 @@ export default function SosScreen() {
         quartier: formQuartier || null,
         signe_precurseur: formSignePrecurseur.trim() || null,
         niveau_eau_estime: formNiveauEau ? parseInt(formNiveauEau, 10) : null,
-        latitude: 12.6392 + (Math.random() - 0.5) * 0.08,
-        longitude: -8.0029 + (Math.random() - 0.5) * 0.08,
-      });
+        latitude,
+        longitude,
+      };
+
+      const { error: insertError } = await supabase.from('sos_signals').insert(
+        toSosInsert({
+          userId: payload.user_id,
+          type: payload.type,
+          priorite: payload.priorite,
+          description: payload.description,
+          quartier: payload.quartier,
+          signePrecurseur: payload.signe_precurseur,
+          niveauEauEstime: payload.niveau_eau_estime,
+          latitude,
+          longitude,
+        })
+      );
 
       if (insertError) throw insertError;
+
+      void notifyCitizenWebhook({
+        form_type: 'sos',
+        ...payload,
+        submitted_at: new Date().toISOString(),
+      });
 
       setShowForm(false);
       setFormType('inondation');

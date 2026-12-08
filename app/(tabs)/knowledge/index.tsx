@@ -15,7 +15,9 @@ import { Colors } from '@/constants/Colors';
 import { Fonts } from '@/constants/Typography';
 import { QUARTIERS } from '@/constants/Quartiers';
 import { supabase } from '@/lib/supabase';
+import { notifyCitizenWebhook } from '@/lib/citizen-webhook';
 import { withTimeout } from '@/lib/with-timeout';
+import { fromConseilRow } from '@/lib/db-mappers';
 import { useAppStore } from '@/store/useAppStore';
 import { LoadingState } from '@/components/loading-state';
 import { ErrorState } from '@/components/error-state';
@@ -136,15 +138,23 @@ function ShareTab({ session, profile }: { session: { user: { id: string } } | nu
 
     try {
       setSubmitting(true);
-      const { error } = await supabase.from('community_knowledge').insert({
+      const payload = {
         user_id: session.user.id,
         titre: titre.trim(),
         description: description.trim() || null,
         quartier: quartier || null,
         type,
-      });
+      };
+
+      const { error } = await supabase.from('community_knowledge').insert(payload);
 
       if (error) throw error;
+
+      void notifyCitizenWebhook({
+        form_type: 'savoir',
+        ...payload,
+        submitted_at: new Date().toISOString(),
+      });
       Alert.alert('Merci !', 'Votre savoir a ete partage avec la communaute.');
       setTitre('');
       setDescription('');
@@ -474,14 +484,14 @@ function ConseilsTab() {
       setError(null);
       const { data, error: fetchError } = await withTimeout(
         supabase
-          .from('conseils')
+          .from('conseil')
           .select('*')
-          .order('ordre', { ascending: true }),
+          .order('id', { ascending: true }),
         15000,
         'Le chargement des conseils prend trop de temps.'
       );
       if (fetchError) throw fetchError;
-      setConseils(data ?? []);
+      setConseils((data ?? []).map(fromConseilRow));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Impossible de charger les conseils';
       setError(message);

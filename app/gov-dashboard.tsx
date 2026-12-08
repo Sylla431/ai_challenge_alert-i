@@ -23,6 +23,7 @@ import { supabase } from '@/lib/supabase';
 import { withTimeout } from '@/lib/with-timeout';
 import OsmMap from '@/components/osm-map';
 import { matchesQuartier } from '@/lib/quartier-utils';
+import { fromSensorRow, fromSosRow, toSensorLevelUpdate } from '@/lib/db-mappers';
 import type { SosSignal, Sensor, CommunityKnowledge } from '@/store/types';
 import { useAppStore } from '@/store/useAppStore';
 
@@ -243,13 +244,13 @@ export default function GovDashboardScreen() {
           10000,
           'Délai de chargement dépassé'
         ),
-        supabase.from('sensors').select('*').order('nom', { ascending: true }),
+        supabase.from('sensors').select('*').order('id', { ascending: true }),
         supabase.from('community_knowledge').select('*').order('created_at', { ascending: false }),
       ]);
 
       let sosData: SosSignal[] = MOCK_SOS;
       if (sosResult.status === 'fulfilled' && !sosResult.value.error && sosResult.value.data?.length) {
-        sosData = sosResult.value.data as SosSignal[];
+        sosData = sosResult.value.data.map(fromSosRow);
       }
       setSosSignals(sosData);
 
@@ -259,7 +260,7 @@ export default function GovDashboardScreen() {
         !sensorsResult.value.error &&
         sensorsResult.value.data?.length
       ) {
-        sensorsData = sensorsResult.value.data as Sensor[];
+        sensorsData = sensorsResult.value.data.map(fromSensorRow);
       }
       setSensors(sensorsData);
 
@@ -465,11 +466,7 @@ export default function GovDashboardScreen() {
       // Tentative de persistance en base si la table existe
       await supabase
         .from('sensors')
-        .update({
-          niveau_eau: level,
-          statut: level > 2.0 ? 'alerte' : 'actif',
-          derniere_lecture: new Date().toISOString()
-        })
+        .update(toSensorLevelUpdate(level))
         .eq('id', sensorId);
     } catch {
       // Échec ignoré

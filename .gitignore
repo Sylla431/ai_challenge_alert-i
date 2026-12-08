@@ -48,3 +48,6 @@ app-example
 .fastshot-logs/
 examples/
 CLAUDE.md
+
+# Supabase CLI (état local du link)
+supabase/.temp/

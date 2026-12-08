@@ -471,7 +471,7 @@ function ProfileView({
     try {
       const [sosCount, knowledgeCount] = await withTimeout(
         Promise.all([
-          supabase.from('sos_signals').select('id', { count: 'exact', head: true }).eq('user_id', session.user.id).then((r) => r),
+          supabase.from('sos_signals').select('id', { count: 'exact', head: true }).eq('auth_user_id', session.user.id).then((r) => r),
           supabase.from('community_knowledge').select('id', { count: 'exact', head: true }).eq('user_id', session.user.id).then((r) => r),
         ]),
         10000,

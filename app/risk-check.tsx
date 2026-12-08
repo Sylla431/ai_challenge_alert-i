@@ -170,8 +170,8 @@ export default function RiskCheckScreen() {
       const { data: signals, error: sErr } = await withTimeout(
         supabase
           .from('sos_signals')
-          .select('id, description, quartier, latitude, longitude')
-          .eq('type', 'inondation'),
+          .select('id, description, quartier:localite, latitude, longitude')
+          .eq('type_urgence', 'inondation'),
         10000,
         'Timeout lors de la recherche de signalements'
       );
@@ -278,9 +278,9 @@ export default function RiskCheckScreen() {
       const { data: signals, error: sErr } = await withTimeout(
         supabase
           .from('sos_signals')
-          .select('id, description, quartier, latitude, longitude')
-          .eq('type', 'inondation')
-          .ilike('quartier', `%${query}%`),
+          .select('id, description, quartier:localite, latitude, longitude')
+          .eq('type_urgence', 'inondation')
+          .ilike('localite', `%${query}%`),
         10000,
         'Timeout lors de la recherche de signalements'
       );

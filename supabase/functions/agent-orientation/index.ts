@@ -1,10 +1,13 @@
 /// <reference types="https://esm.sh/@supabase/functions-js/src/edge-runtime.d.ts" />
 
 // Agent Orientation — Aminata (Alert'i Communauté)
-// Architecture: community_knowledge retrieval + Gemini 2.0 Flash formulation
+// Architecture: community_knowledge retrieval + Gemini (GEMINI_MODEL) formulation
 // Fallback: structured retrieval-only if GEMINI_API_KEY absent
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+// Modèle surchargeable via le secret GEMINI_MODEL (gemini-2.0-flash et 2.5-flash ne sont plus disponibles).
+const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.5-flash-lite";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -78,18 +81,21 @@ Deno.serve(async (req) => {
     if (geminiKey) {
       // Gemini path: full AI agent
       try {
-        const reply = await callGemini(
+        const raw = await callGemini(
           geminiKey,
           message,
           contextBlock,
           history.slice(-4),
           commune,
+          !isConversational && sources.length === 0,
         );
+        // Sans fiche, aucune source ne peut être citée : on retire toute ligne "Source(s) : ..."
+        const reply = sources.length === 0 ? stripSourceLines(raw) : raw;
 
         return json({
           reply,
           sources: sources.map(formatSourceForClient),
-          model: "gemini-2.0-flash",
+          model: GEMINI_MODEL,
           generatedBy: "ai",
         });
       } catch (geminiError) {
@@ -259,6 +265,7 @@ async function callGemini(
   contextBlock: string,
   history: { role: string; content: string }[],
   commune?: string,
+  noKnowledgeFound = false,
 ): Promise<string> {
   const contents: any[] = [];
 
@@ -274,6 +281,12 @@ async function callGemini(
   let userPrompt = "";
   if (contextBlock) {
     userPrompt += `[Contexte — fiches communautaires pertinentes]\n${contextBlock}\n\n`;
+  } else if (noKnowledgeFound) {
+    userPrompt +=
+      "[Aucune fiche communautaire ne correspond à cette question. Dis-le clairement à l'utilisateur. " +
+      "Ne donne AUCUN fait, signe ou chiffre qui ne vient pas d'une fiche. Limite-toi aux consignes de " +
+      "sécurité générales : rejoindre un point haut, appeler la protection civile (18), utiliser l'onglet SOS, " +
+      "consulter l'onglet Savoir. Ne cite AUCUNE source ni fiche.]\n\n";
   }
   if (commune) {
     userPrompt += `[Commune de l'utilisateur: ${commune}]\n\n`;
@@ -282,7 +295,7 @@ async function callGemini(
 
   contents.push({ role: "user", parts: [{ text: userPrompt }] });
 
-  const url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent";
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
   const res = await fetch(url, {
     method: "POST",
@@ -295,7 +308,7 @@ async function callGemini(
       contents,
       generationConfig: {
         temperature: 0.6,
-        maxOutputTokens: 800,
+        maxOutputTokens: 2048, // inclut les tokens de réflexion des modèles récents
       },
     }),
   });
@@ -306,13 +319,23 @@ async function callGemini(
   }
 
   const data = await res.json();
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+  // Les modèles récents peuvent renvoyer plusieurs blocs : on assemble tous les textes (hors réflexion).
+  const parts: { text?: string; thought?: boolean }[] = data.candidates?.[0]?.content?.parts ?? [];
+  const text = parts.filter((p) => !p.thought && p.text).map((p) => p.text).join("").trim();
 
   if (!text) {
     throw new Error("Gemini returned empty response");
   }
 
   return text;
+}
+
+function stripSourceLines(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^[\s*_>-]*sources?\s*:/i.test(line))
+    .join("\n")
+    .trim();
 }
 
 function buildRetrievalReply(
