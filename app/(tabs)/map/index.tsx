@@ -118,7 +118,7 @@ export default function MapScreen() {
         .channel('sos_signals_realtime')
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'sos_signals', filter: 'type=eq.inondation' },
+          { event: '*', schema: 'public', table: 'sos_signals', filter: 'type_urgence=eq.inondation' },
           () => {
             // Refetch markers from unified view on any sos_signals change
             Promise.resolve(

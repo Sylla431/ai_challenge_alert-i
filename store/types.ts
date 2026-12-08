@@ -13,6 +13,7 @@ export interface SosSignal {
   user_id: string | null;
   type: 'inondation' | 'glissement' | 'route_coupee' | 'autre';
   priorite: 'faible' | 'moyenne' | 'haute' | 'critique';
+  statut?: string | null;
   description: string | null;
   latitude: number | null;
   longitude: number | null;
